@@ -1,0 +1,18 @@
+{
+  "name": "철거PRO ERP — 철거 견적·현장 통합관리",
+  "short_name": "철거PRO ERP",
+  "description": "상가·아파트세대·건물 철거 견적 산출 및 현장별 공정·원가·수금 통합관리 ERP",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0f172a",
+  "theme_color": "#ea580c",
+  "lang": "ko",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
