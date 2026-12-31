@@ -15,7 +15,8 @@ const DIST_DIR = path.join(ROOT_DIR, 'dist');
 const PORT = Number(process.env.PORT || 3100);
 const HOST = process.env.HOST || '0.0.0.0';
 const ERP_PASSWORD = (process.env.ERP_PASSWORD || '').trim();
-const GEMINI_MODEL = 'gemini-2.5-flash';
+const GEMINI_MODEL = 'gemini-3.5-flash-lite';
+const GEMINI_MODEL_FALLBACKS = [GEMINI_MODEL, 'gemini-3.6-flash', 'gemini-3.8-flash'];
 const MAX_AI_MEMO_LENGTH = 4000;
 
 function loadMasterCatalogForAi() {
@@ -174,31 +175,43 @@ async function handleLocalAiEstimate(req, res) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 30000);
   try {
-    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`;
-    const geminiRes = await fetch(endpoint, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
-      body: JSON.stringify({
-        systemInstruction: { parts: [{ text: AI_SYSTEM_INSTRUCTION }] },
-        contents: [{ role: 'user', parts: [{ text: `[현장 메모 / 카톡 문의 원문]\n${memo}` }] }],
-        generationConfig: {
-          temperature: 0.1,
-          responseMimeType: 'application/json',
-          responseSchema: AI_RESPONSE_SCHEMA,
-        },
-      }),
-      signal: controller.signal,
+    const requestPayload = JSON.stringify({
+      systemInstruction: { parts: [{ text: AI_SYSTEM_INSTRUCTION }] },
+      contents: [{ role: 'user', parts: [{ text: `[현장 메모 / 카톡 문의 원문]\n${memo}` }] }],
+      generationConfig: {
+        responseMimeType: 'application/json',
+        responseSchema: AI_RESPONSE_SCHEMA,
+      },
     });
 
-    if (!geminiRes.ok) {
-      if (geminiRes.status === 429) {
+    let geminiRes = null;
+    for (let i = 0; i < GEMINI_MODEL_FALLBACKS.length; i += 1) {
+      const modelName = GEMINI_MODEL_FALLBACKS[i];
+      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent`;
+      const attempt = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
+        body: requestPayload,
+        signal: controller.signal,
+      });
+
+      geminiRes = attempt;
+      if (attempt.status === 404 && i < GEMINI_MODEL_FALLBACKS.length - 1) {
+        continue;
+      }
+      break;
+    }
+
+    if (!geminiRes || !geminiRes.ok) {
+      const status = geminiRes?.status ?? 502;
+      if (status === 429) {
         sendJson(res, 429, {
           ok: false,
           message: 'AI 무료 요청 한도에 잠시 도달했습니다. 1분 정도 뒤에 다시 시도해 주세요.',
         });
         return;
       }
-      if (geminiRes.status === 401 || geminiRes.status === 403) {
+      if (status === 401 || status === 403) {
         sendJson(res, 502, {
           ok: false,
           message: 'GEMINI_API_KEY가 올바르지 않거나 권한이 없습니다. 키를 다시 확인해 주세요.',
@@ -207,7 +220,7 @@ async function handleLocalAiEstimate(req, res) {
       }
       sendJson(res, 502, {
         ok: false,
-        message: `AI 분석 서버 응답 오류(${geminiRes.status})가 발생했습니다. 잠시 후 다시 시도해 주세요.`,
+        message: `AI 분석 서버 응답 오류(${status})가 발생했습니다. 잠시 후 다시 시도해 주세요.`,
       });
       return;
     }

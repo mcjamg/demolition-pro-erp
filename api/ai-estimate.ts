@@ -1,6 +1,7 @@
 declare const process: { env: Record<string, string | undefined> };
 
-const GEMINI_MODEL = 'gemini-2.5-flash';
+const GEMINI_MODEL = 'gemini-3.5-flash-lite';
+const GEMINI_MODEL_FALLBACKS = [GEMINI_MODEL, 'gemini-3.6-flash', 'gemini-3.8-flash'] as const;
 const MAX_MEMO_LENGTH = 4000;
 
 interface CatalogEntry {
@@ -369,41 +370,53 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
   const timer = setTimeout(() => controller.abort(), 30000);
 
   try {
-    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`;
-    const geminiRes = await fetch(endpoint, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-goog-api-key': apiKey,
+    const requestPayload = JSON.stringify({
+      systemInstruction: {
+        parts: [{ text: SYSTEM_INSTRUCTION }],
       },
-      body: JSON.stringify({
-        systemInstruction: {
-          parts: [{ text: SYSTEM_INSTRUCTION }],
+      contents: [
+        {
+          role: 'user',
+          parts: [{ text: `[현장 메모 / 카톡 문의 원문]\n${trimmedMemo}` }],
         },
-        contents: [
-          {
-            role: 'user',
-            parts: [{ text: `[현장 메모 / 카톡 문의 원문]\n${trimmedMemo}` }],
-          },
-        ],
-        generationConfig: {
-          temperature: 0.1,
-          responseMimeType: 'application/json',
-          responseSchema: RESPONSE_SCHEMA,
-        },
-      }),
-      signal: controller.signal,
+      ],
+      generationConfig: {
+        responseMimeType: 'application/json',
+        responseSchema: RESPONSE_SCHEMA,
+      },
     });
 
-    if (!geminiRes.ok) {
-      if (geminiRes.status === 429) {
+    let geminiRes: Response | null = null;
+    for (let i = 0; i < GEMINI_MODEL_FALLBACKS.length; i += 1) {
+      const modelName = GEMINI_MODEL_FALLBACKS[i];
+      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent`;
+      const attempt = await fetch(endpoint, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': apiKey,
+        },
+        body: requestPayload,
+        signal: controller.signal,
+      });
+
+      geminiRes = attempt;
+      if (attempt.status === 404 && i < GEMINI_MODEL_FALLBACKS.length - 1) {
+        continue;
+      }
+      break;
+    }
+
+    if (!geminiRes || !geminiRes.ok) {
+      const status = geminiRes?.status ?? 502;
+      if (status === 429) {
         res.status(429).json({
           ok: false,
           message: 'AI 무료 요청 한도에 잠시 도달했습니다. 1분 정도 뒤에 다시 시도해 주세요.',
         });
         return;
       }
-      if (geminiRes.status === 401 || geminiRes.status === 403) {
+      if (status === 401 || status === 403) {
         res.status(502).json({
           ok: false,
           message: '서버에 설정된 GEMINI_API_KEY가 올바르지 않거나 권한이 없습니다. 키를 다시 확인해 주세요.',
@@ -412,7 +425,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
       }
       res.status(502).json({
         ok: false,
-        message: `AI 분석 서버 응답 오류(${geminiRes.status})가 발생했습니다. 잠시 후 다시 시도해 주세요.`,
+        message: `AI 분석 서버 응답 오류(${status})가 발생했습니다. 잠시 후 다시 시도해 주세요.`,
       });
       return;
     }
