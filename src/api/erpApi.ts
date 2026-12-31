@@ -1,4 +1,4 @@
-import type { ErpDatabase, Estimate } from '../types/erp';
+import type { AiEstimateDraftResult, ErpDatabase, Estimate } from '../types/erp';
 import {
   DEFAULT_APARTMENT_COMPLEXES,
   INITIAL_DB,
@@ -205,5 +205,41 @@ export async function createServerBackup(
     return (await res.json()) as { ok: boolean; filename?: string; message?: string };
   } catch {
     return { ok: false, message: '서버에 연결할 수 없어 PC 다운로드 백업을 이용해 주세요.' };
+  }
+}
+
+export async function requestAiEstimateDraft(
+  memo: string
+): Promise<{ ok: boolean; draft?: AiEstimateDraftResult; message?: string }> {
+  try {
+    const res = await fetch('/api/ai-estimate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+      body: JSON.stringify({ memo }),
+    });
+    const contentType = res.headers.get('content-type') || '';
+    if (!contentType.includes('application/json')) {
+      return {
+        ok: false,
+        message: 'AI 분석 API 응답을 받을 수 없습니다. 서버가 실행 중인지 확인해 주세요.',
+      };
+    }
+    const data = (await res.json()) as {
+      ok?: boolean;
+      draft?: AiEstimateDraftResult;
+      message?: string;
+    };
+    if (!res.ok || !data.ok || !data.draft) {
+      return {
+        ok: false,
+        message: data.message || 'AI 견적 초안 생성에 실패했습니다. 잠시 후 다시 시도해 주세요.',
+      };
+    }
+    return { ok: true, draft: data.draft };
+  } catch {
+    return {
+      ok: false,
+      message: 'AI 서버에 연결할 수 없습니다. 인터넷 연결 또는 서버 실행 상태를 확인해 주세요.',
+    };
   }
 }

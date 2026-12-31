@@ -13,6 +13,7 @@ import {
   Plus,
   RefreshCw,
   Settings,
+  Sparkles,
   Store,
 } from 'lucide-react';
 import type {
@@ -39,6 +40,7 @@ import { SiteDetail } from './components/SiteDetail';
 import { UnitPriceManager } from './components/UnitPriceManager';
 import { ComplexManager } from './components/ComplexManager';
 import { SettingsView } from './components/SettingsView';
+import { AiEstimateModal } from './components/AiEstimateModal';
 
 type AppView =
   | 'dashboard'
@@ -62,6 +64,8 @@ export function App() {
   const [editingEstimate, setEditingEstimate] = useState<Estimate | null>(null);
   const [newEstimateType, setNewEstimateType] = useState<DemolitionType>('commercial');
   const [printingEstimate, setPrintingEstimate] = useState<Estimate | null>(null);
+  const [showAiModal, setShowAiModal] = useState(false);
+  const [aiDraftSeq, setAiDraftSeq] = useState(0);
   const [selectedSiteId, setSelectedSiteId] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
 
@@ -162,6 +166,15 @@ export function App() {
     setEditingEstimate(estimate);
     setNewEstimateType(estimate.type);
     setView('estimate_editor');
+  };
+
+  const handleApplyAiEstimate = (draftEstimate: Estimate) => {
+    setEditingEstimate(draftEstimate);
+    setNewEstimateType(draftEstimate.type);
+    setAiDraftSeq((n) => n + 1);
+    setShowAiModal(false);
+    setView('estimate_editor');
+    notify('AI 견적 초안이 적용되었습니다. 내역과 단가를 확인한 뒤 저장해 주세요.');
   };
 
   const handleSaveEstimate = (
@@ -518,9 +531,14 @@ export function App() {
               </button>
             )}
             {view !== 'estimate_editor' && (
-              <button className="btn btn-primary" onClick={() => handleStartNewEstimate('commercial')}>
-                <Plus size={16} /> 새 견적서
-              </button>
+              <>
+                <button className="btn btn-ai" onClick={() => setShowAiModal(true)}>
+                  <Sparkles size={15} /> 내용으로 자동 작성
+                </button>
+                <button className="btn btn-primary" onClick={() => handleStartNewEstimate('commercial')}>
+                  <Plus size={16} /> 새 견적서
+                </button>
+              </>
             )}
           </div>
         </header>
@@ -530,6 +548,7 @@ export function App() {
             <Dashboard
               db={db}
               onStartNewEstimate={handleStartNewEstimate}
+              onOpenAiModal={() => setShowAiModal(true)}
               onOpenEstimate={handleEditEstimate}
               onOpenSite={(site) => {
                 setSelectedSiteId(site.id);
@@ -560,13 +579,14 @@ export function App() {
 
           {view === 'estimate_editor' && (
             <EstimateEditor
-              key={editingEstimate ? editingEstimate.id : `new_${newEstimateType}`}
+              key={`${editingEstimate ? editingEstimate.id : `new_${newEstimateType}`}_${aiDraftSeq}`}
               initialEstimate={editingEstimate}
               defaultType={newEstimateType}
               nextEstimateNo={nextEstimateNo}
               unitPrices={db.unitPrices}
               apartmentComplexes={db.apartmentComplexes || []}
               company={db.company}
+              onOpenAiModal={() => setShowAiModal(true)}
               onSave={(est, logs) => handleSaveEstimate(est, false, logs)}
               onSaveAndPrint={(est, logs) => handleSaveEstimate(est, true, logs)}
               onCancel={() => setView('estimates')}
@@ -665,6 +685,17 @@ export function App() {
           <span>설정</span>
         </button>
       </nav>
+
+      {/* AI Auto Estimate Modal */}
+      {showAiModal && (
+        <AiEstimateModal
+          unitPrices={db.unitPrices}
+          nextEstimateNo={nextEstimateNo}
+          company={db.company}
+          onApply={handleApplyAiEstimate}
+          onClose={() => setShowAiModal(false)}
+        />
+      )}
 
       {/* Print Preview Modal */}
       {printingEstimate && (

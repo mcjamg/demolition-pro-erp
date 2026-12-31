@@ -5,6 +5,7 @@ import {
   HardHat,
   Home,
   Plus,
+  Sparkles,
   Store,
   TrendingUp,
   Wallet,
@@ -22,6 +23,7 @@ import { calcSiteFinancials, formatKRW } from '../utils/calculations';
 interface DashboardProps {
   db: ErpDatabase;
   onStartNewEstimate: (type: DemolitionType) => void;
+  onOpenAiModal: () => void;
   onOpenEstimate: (estimate: Estimate) => void;
   onOpenSite: (site: Site) => void;
   onNavigate: (view: 'estimates' | 'sites') => void;
@@ -30,6 +32,7 @@ interface DashboardProps {
 export const Dashboard: React.FC<DashboardProps> = ({
   db,
   onStartNewEstimate,
+  onOpenAiModal,
   onOpenEstimate,
   onOpenSite,
   onNavigate,
@@ -115,10 +118,15 @@ export const Dashboard: React.FC<DashboardProps> = ({
       {/* Quick Estimate Launch by 3 Demolition Types */}
       <div className="card">
         <div className="card-header">
-          <h3 className="card-title">철거 유형별 빠른 견적 작성</h3>
-          <span style={{ fontSize: 12.5, color: '#64748b' }}>
-            유형을 선택하면 전용 입력 항목과 표준 단가가 자동 구성됩니다
-          </span>
+          <div>
+            <h3 className="card-title">철거 유형별 빠른 견적 작성</h3>
+            <span style={{ fontSize: 12.5, color: '#64748b' }}>
+              유형을 선택하거나 카톡·현장 메모를 붙여넣으면 견적 초안이 자동 구성됩니다
+            </span>
+          </div>
+          <button type="button" className="btn btn-ai btn-sm" onClick={onOpenAiModal}>
+            <Sparkles size={14} /> 내용으로 자동 작성
+          </button>
         </div>
         <div className="type-selector-grid">
           <button className="type-card commercial" onClick={() => onStartNewEstimate('commercial')}>

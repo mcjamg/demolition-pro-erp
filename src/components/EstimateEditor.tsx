@@ -93,6 +93,7 @@ interface EstimateEditorProps {
   unitPrices: UnitPriceItem[];
   apartmentComplexes: ApartmentComplex[];
   company: CompanySettings;
+  onOpenAiModal?: () => void;
   onSave: (estimate: Estimate, newAuditLogs?: AuditLog[]) => void;
   onSaveAndPrint: (estimate: Estimate, newAuditLogs?: AuditLog[]) => void;
   onCancel: () => void;
@@ -105,6 +106,7 @@ export const EstimateEditor: React.FC<EstimateEditorProps> = ({
   unitPrices,
   apartmentComplexes,
   company,
+  onOpenAiModal,
   onSave,
   onSaveAndPrint,
   onCancel,
@@ -602,9 +604,16 @@ export const EstimateEditor: React.FC<EstimateEditorProps> = ({
     <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
       {/* 상단 액션 바 */}
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
-        <button className="btn btn-secondary" onClick={onCancel}>
-          <ArrowLeft size={15} /> 견적서 목록으로
-        </button>
+        <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+          <button className="btn btn-secondary" onClick={onCancel}>
+            <ArrowLeft size={15} /> 견적서 목록으로
+          </button>
+          {onOpenAiModal && (
+            <button type="button" className="btn btn-ai" onClick={onOpenAiModal}>
+              <Sparkles size={15} /> 내용으로 자동 작성
+            </button>
+          )}
+        </div>
         <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
           {publishBlocked && (
             <span className="badge badge-status-cancelled" style={{ padding: '5px 10px' }}>

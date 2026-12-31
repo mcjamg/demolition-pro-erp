@@ -641,3 +641,24 @@ export const SITE_STATUS_LABELS: Record<SiteStatus, string> = {
   completed: '준공완료',
   on_hold: '보류',
 };
+
+// =========================================================================
+// AI 현장 메모/카톡 자동 견적 초안 응답 타입
+// =========================================================================
+export interface AiEstimateItemDraft {
+  code: string;
+  qty: number;
+  note: string;
+}
+
+export interface AiEstimateDraftResult {
+  type: DemolitionType;
+  demolitionScope: DemolitionScope;
+  siteName: string;
+  areaPyeong: number;
+  floor: string;
+  isNightWork: boolean;
+  hasElevator: 'freight' | 'passenger' | 'none';
+  items: AiEstimateItemDraft[];
+  missingInfo: string[];
+}

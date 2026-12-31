@@ -1,4 +1,5 @@
 import type {
+  AiEstimateDraftResult,
   ApartmentComplex,
   ApartmentSpecs,
   BuildingSpecs,
@@ -10,6 +11,7 @@ import type {
   DemolitionType,
   Estimate,
   EstimateItem,
+  EstimateMode,
   SalvageCredit,
   SinkCountertop,
   SinkShape,
@@ -1390,4 +1392,154 @@ export function buildEstimateSmsSummary(estimate: Estimate, company: CompanySett
   ];
 
   return lines.filter((line) => line !== '').join('\n');
+}
+
+// =========================================================================
+// AI 추출 초안 → 기존 단가표·계산 공식(recalcEstimateTotals) 기반 Estimate 생성
+// =========================================================================
+export function buildEstimateFromAiDraft(params: {
+  draft: AiEstimateDraftResult;
+  sourceMemo: string;
+  unitPrices: UnitPriceItem[];
+  nextEstimateNo: string;
+  company: CompanySettings;
+}): Estimate {
+  const { draft, sourceMemo, unitPrices, nextEstimateNo, company } = params;
+  const today = todayISO();
+  const type = draft.type;
+  const demolitionScope = draft.demolitionScope;
+  const areaPyeong =
+    draft.areaPyeong > 0 ? draft.areaPyeong : type === 'building' ? 100 : type === 'apartment' ? 25 : 20;
+  const areaSqm = pyeongToSqm(areaPyeong);
+
+  // V-05 준수: PARTIAL에서는 PACKAGE/HYBRID 금지 -> ITEMIZED
+  const estimateMode: EstimateMode =
+    demolitionScope === 'PARTIAL' ? 'ITEMIZED' : type === 'commercial' ? 'HYBRID' : 'ITEMIZED';
+
+  const baseSpecs = getDefaultSpecs(type);
+  let specs: TypeSpecs = baseSpecs;
+
+  if (type === 'commercial') {
+    const cs = baseSpecs as CommercialSpecs;
+    specs = {
+      ...cs,
+      floor: draft.floor || cs.floor,
+      hasElevator: draft.hasElevator,
+      stairsOnly: draft.hasElevator === 'none',
+      workTime: draft.isNightWork ? 'night' : 'day',
+      workScope: demolitionScope === 'PARTIAL' ? 'partial' : 'full_restore',
+      comSubtype: demolitionScope === 'PARTIAL' ? 'PARTIAL_REMODEL' : 'FULL_RESTORE',
+    };
+  } else if (type === 'apartment') {
+    const as = baseSpecs as ApartmentSpecs;
+    const floorNum = Number(String(draft.floor || '').replace(/[^0-9]/g, ''));
+    specs = {
+      ...as,
+      complexName: draft.siteName || as.complexName,
+      floor: floorNum > 0 ? floorNum : as.floor,
+      workScope: demolitionScope === 'PARTIAL' ? 'partial' : 'full',
+      accessMethod: draft.hasElevator === 'none' ? 'stairs' : 'elevator',
+      elevatorProtection: draft.hasElevator !== 'none',
+    };
+  } else {
+    const bs = baseSpecs as BuildingSpecs;
+    const floorNum = Number(String(draft.floor || '').replace(/[^0-9]/g, ''));
+    specs = {
+      ...bs,
+      floorsAbove: floorNum > 0 ? floorNum : bs.floorsAbove,
+      totalAreaPyeong: areaPyeong,
+      workTime: draft.isNightWork ? 'night' : 'day',
+    };
+  }
+
+  const priceMap = new Map(unitPrices.map((u) => [u.code, u]));
+  const items: EstimateItem[] = [];
+
+  for (const rawItem of draft.items) {
+    const up = priceMap.get(rawItem.code);
+    if (!up) continue;
+    const qty = rawItem.qty > 0 ? rawItem.qty : estimateDefaultQtyForItem(up, areaPyeong, specs);
+    const defaultNote = up.isConfirmed ? '' : '확인 필요 (단가 입력 후 발행 가능)';
+    const combinedNote = rawItem.note
+      ? up.isConfirmed
+        ? rawItem.note
+        : `${rawItem.note} · 확인 필요`
+      : defaultNote;
+    items.push(unitPriceToEstimateItem(up, qty, { note: combinedNote }));
+  }
+
+  const totals = recalcEstimateTotals(items, 0, 'separate', {
+    type,
+    demolitionScope,
+    areaPyeong,
+    specs,
+  });
+
+  const memoParts: string[] = [];
+  if (draft.missingInfo.length > 0) {
+    memoParts.push(
+      `[AI 추가 확인 필요 사항]\n${draft.missingInfo.map((q, i) => `${i + 1}. ${q}`).join('\n')}`
+    );
+  }
+  if (sourceMemo.trim()) {
+    memoParts.push(`[원본 현장 메모 / 카톡 내용]\n${sourceMemo.trim()}`);
+  }
+
+  const title =
+    draft.siteName ||
+    `${DEMOLITION_TYPE_LABELS[type]} ${areaPyeong}평 (${demolitionScope === 'PARTIAL' ? '부분철거' : '완전철거'})`;
+
+  return {
+    id: uid('est'),
+    estimateNo: nextEstimateNo,
+    type,
+    demolitionScope,
+    estimateMode,
+    areaBasis: '실측',
+    title,
+    status: 'draft',
+    createdAt: today,
+    updatedAt: today,
+    validUntil: addDaysISO(today, 14),
+    clientName: '',
+    clientContact: '',
+    clientType: '임차인',
+    clientCompany: '',
+    siteAddress: draft.siteName || '',
+    siteDetail: draft.floor || '',
+    areaPyeong,
+    areaSqm,
+    specs,
+    walls: [],
+    wallPipeCheck: {
+      electricityChecked: false,
+      communicationChecked: false,
+      waterChecked: false,
+      gasChecked: false,
+      fireChecked: false,
+    },
+    salvageCredits: [],
+    crewCostInput: getDefaultCrewCostInput(),
+    items: totals.items,
+    discountAmount: 0,
+    roundToThousand: false,
+    vatMode: 'separate',
+    sectionAWork: totals.sectionAWork,
+    sectionBSafety: totals.sectionBSafety,
+    sectionCPermit: totals.sectionCPermit,
+    sectionDWaste: totals.sectionDWaste,
+    salvageCreditTotal: totals.salvageCreditTotal,
+    subtotal: totals.subtotal,
+    supplyTotal: totals.supplyTotal,
+    vatAmount: totals.vatAmount,
+    grandTotal: totals.grandTotal,
+    costTotal: totals.costTotal,
+    costRatePct: totals.costRatePct,
+    marginAmount: totals.marginAmount,
+    estimatedWasteTon: totals.estimatedWasteTon,
+    resolvedRisks: [],
+    selectedClauseCodes: ['CL-01', 'CL-22', 'CL-23', 'CL-24'],
+    terms: company.defaultTerms,
+    memo: memoParts.join('\n\n'),
+  };
 }
